@@ -82,3 +82,21 @@ jobs:
         with:
           name: WS1408_sdcard_image
           path: bin/targets/amlogic/meson8b/*thunder-ws1408*sdcard.img.gz
+
+      - name: Notify Telegram
+        if: always()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "Telegram secrets not set, skip notification."
+            exit 0
+          fi
+          if [ "${{ job.status }}" = "success" ]; then ICON="✅"; else ICON="❌"; fi
+          TEXT="$ICON WS1408 编译 ${{ job.status }}
+          仓库: ${{ github.repository }}
+          查看: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=${TEXT}" > /dev/null
