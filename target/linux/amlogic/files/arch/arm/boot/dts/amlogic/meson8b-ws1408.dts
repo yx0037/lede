@@ -341,14 +341,13 @@
 
 /*
  * Internal raw NAND (Spansion S34ML01G1, 128MB SLC, 2048+64 page,
- * 128K block, x8) sits on the BOOT pads behind &nfc.
- * Phase 1 (TF boot) keeps it disabled on purpose. Phase 2 needs:
+ * 128K block, x8) sits on the BOOT pads. meson8b.dtsi has no NAND
+ * controller node (mainline meson NAND driver covers GXBB/GXL/AXG
+ * only), so phase 1 (TF boot) simply does not describe it.
+ * Phase 2 needs:
  *   - kernel MTD + meson NAND driver enabled in meson8b config
  *     (lede config-6.18 currently has no CONFIG_MTD at all)
  *   - full backup of vendor NAND (u-boot, env, MAC/nkey area)
  *   - partition layout + ECC/OOB scheme matched against vendor
  * Only then flip this to "okay" with nand_pins and partitions.
  */
-&nfc {
-	status = "disabled";
-};
