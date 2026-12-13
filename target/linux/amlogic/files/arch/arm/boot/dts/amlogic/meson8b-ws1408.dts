@@ -1,0 +1,354 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Device tree DRAFT for the Xunlei "Zhuanqianbao" gen1 / 迅雷赚钱宝一代
+ * (model WS1408). TF-card boot first; internal NAND untouched.
+ *
+ * Amlogic S805 (meson8b), 4x Cortex-A5 @ 1.5GHz, 256MB DDR3,
+ * 128MB raw SLC NAND (Spansion S34ML01G100TFI00, 1 Gbit, TSOP48,
+ * confirmed from board photo 2026-12-13), 100Mbit ethernet (RMII),
+ * TF card slot, single USB 2.0 port.
+ *
+ * Derived from the WS1508 community DTS (itself derived from the
+ * Thunder OneCloud / WS1608 DTS in coolsnowwolf/lede), with:
+ *   - memory node cut to 256MB
+ *   - eMMC controller (&sdhc) disabled: this board has raw NAND on
+ *     the same pads, there is no eMMC
+ *   - NAND controller (&nfc) left disabled in this first draft:
+ *     lede meson8b kernel config has no MTD/NAND support at all yet,
+ *     and vendor NFTL layout/ECC must be backed up and understood
+ *     before writing anything to the 128MB NAND
+ *   - root filesystem is expected on TF card (/dev/mmcblk0p2)
+ *
+ * TODO / unverified, inherited from WS1508/OneCloud and MUST be
+ * checked on real hardware (TTL log + board photos) before trusting:
+ *   - ethernet PHY address (assumed 0), reset GPIO (GPIOH_4),
+ *     interrupt line (none declared, polling), PHY chip model
+ *   - LED GPIOs/colors (GPIOAO_2/3/4) and reset button (GPIOAO_5)
+ *   - TF card detect GPIO (CARD_6) and bus width
+ *   - VCC_CORE PWM regulator mapping (copied from OneCloud; wrong
+ *     mapping can over/under-volt the CPU -- verify against the
+ *     vendor DTS/DTB dump if at all possible)
+ *   - USB port wiring (assumed single usb0 host port)
+ */
+
+/dts-v1/;
+#include "meson8b.dtsi"
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+
+/ {
+	model = "Xunlei WS1408";
+	compatible = "xunlei,ws1408", "amlogic,meson8b";
+
+	aliases {
+		serial0 = &uart_AO;
+		/* TF card slot is mmcblk0; internal flash is raw NAND, not mmc */
+		mmc0 = &sd_card_slot;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+	};
+
+	/*
+	 * DO NOT rename this to "memory@40000000", however much dtc's
+	 * unit_address_vs_reg warning wants you to. The Amlogic vendor
+	 * u-boot's fdt_fixup_memory_banks() resolves the node with
+	 * fdt_path_offset(blob, "/memory") -- an exact path match. Give the
+	 * node a unit address and that lookup misses, u-boot appends a
+	 * second, empty "memory" node and returns early WITHOUT writing
+	 * reg, and the detected DDR size is silently thrown away.
+	 */
+	memory {
+		device_type = "memory";
+		/* 256MB. Vendor u-boot rewrites this node via
+		 * fdt_fixup_memory_banks(); keep the node name exactly
+		 * "memory" (no unit address) or that lookup misses. */
+		reg = <0x00000000 0x10000000>;
+	};
+
+
+	gpio-keys {
+		compatible = "gpio-keys";
+		autorepeat;
+
+		reset-button {
+			label = "reset";
+			linux,code = <KEY_RESTART>;
+
+			/*
+			 * Driven as a level interrupt rather than a polled
+			 * GPIO so that holding it is seen reliably.
+			 */
+			interrupt-parent = <&gpio_intc>;
+			interrupts = <5 IRQ_TYPE_LEVEL_LOW>; /* GPIOAO_5 */
+		};
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		/* LED GPIOs inherited from WS1508/OneCloud, unverified on WS1408. */
+		led-red {
+			label = "ws1408:red:power";
+			gpios = <&gpio_ao GPIOAO_2 GPIO_ACTIVE_HIGH>;
+			default-state = "on";
+			linux,default-trigger = "default-on";
+		};
+
+		led-green {
+			label = "ws1408:green:tf";
+			gpios = <&gpio_ao GPIOAO_3 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+			linux,default-trigger = "mmc0";
+		};
+
+		led-blue {
+			label = "ws1408:blue:status";
+			gpios = <&gpio_ao GPIOAO_4 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+			linux,default-trigger = "heartbeat";
+		};
+	};
+
+	p12v: regulator-p12v {
+		compatible = "regulator-fixed";
+
+		regulator-name = "P12V";
+		regulator-min-microvolt = <12000000>;
+		regulator-max-microvolt = <12000000>;
+	};
+
+	vcc_5v: regulator-vcc-5v {
+		compatible = "regulator-fixed";
+
+		regulator-name = "VCC5V";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+
+		vin-supply = <&p12v>;
+
+		regulator-boot-on;
+		regulator-always-on;
+	};
+
+	vcc_3v3: regulator-vcc-3v3 {
+		compatible = "regulator-fixed";
+
+		regulator-name = "VCC3V3";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+
+		vin-supply = <&p12v>;
+
+		regulator-boot-on;
+		regulator-always-on;
+	};
+
+	vcc_1v8: regulator-vcc-1v8 {
+		compatible = "regulator-fixed";
+
+		regulator-name = "VCC1V8";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+
+		vin-supply = <&p12v>;
+
+		regulator-boot-on;
+		regulator-always-on;
+	};
+
+	vcc_ddr: regulator-vcc-ddr {
+		compatible = "regulator-fixed";
+
+		regulator-name = "VCC_DDR";
+		regulator-min-microvolt = <1500000>;
+		regulator-max-microvolt = <1500000>;
+
+		vin-supply = <&vcc_3v3>;
+
+		regulator-boot-on;
+		regulator-always-on;
+	};
+
+	vcc_core: regulator-vcc-core {
+		compatible = "pwm-regulator";
+
+		regulator-name = "VCC_CORE";
+
+		/*
+		 *   +---------------------------------------------------+
+		 *   |           The actual mapping in physical          |
+		 *   +------+--------+--------+--------+--------+--------+
+		 *   |      |  100%  |   60%  |   30%  |   10%  |   0%   |
+		 *   +------+--------+--------+--------+--------+--------+
+		 *   | V1.0 |  677mV |  857mV |  992mV | 1082mV | 1127mV |
+		 *   | V1.3 | 1116mV | 1121mV | 1125mV | 1128mV | 1129mV |
+		 *   +------+--------+--------+--------+--------+--------+
+		 *
+		 * This rail supplies the GPU as well as the CPU, so the
+		 * voltages are kept above what meson8b.dtsi alone would
+		 * ask for.
+		 */
+		pwms = <&pwm_cd 1 12001 0>;	/* PWM_D */
+		pwm-dutycycle-range = <10 0>;
+		regulator-min-microvolt = <860000>;
+		regulator-max-microvolt = <1140000>;
+
+		pwm-supply = <&p12v>;
+
+		regulator-boot-on;
+		regulator-always-on;
+	};
+};
+
+&pwm_cd {
+	status = "okay";
+	pinctrl-0 = <&pwm_c1_pins>, <&pwm_d_pins>;
+	pinctrl-names = "default";
+	clocks = <&xtal>, <&xtal>;
+	clock-names = "clkin0", "clkin1";
+};
+
+&cpu0 {
+	cpu-supply = <&vcc_core>;
+};
+
+&mali {
+	/*
+	 * Left unattached from vcc_core on purpose: sharing the regulator
+	 * makes the GPU pin the voltage and blocks CPU DVFS.
+	 */
+};
+
+/* gpio-line-names omitted: inherited names are unverified on WS1408. */
+
+&gpio_ao {
+	gpio-line-names =
+		/* 0-1 GPIOAO 0-1 */
+		"UART TX", "UART RX",
+		/* 2-4 GPIOAO 2-4 */
+		"RED_LED", "GREEN_LED", "BLUE_LED",
+		/* 5 GPIOAO 5 */
+		"BUTTON",
+		/* 6 GPIOAO 6 */
+		"",
+		/* 7 GPIOAO 7 */
+		"IR_IN",
+		/* 8-13 GPIOAO 8-13 */
+		"", "",
+		"", "",
+		"", "",
+
+		/* 14 GPIO_BSD_EN */
+		"",
+		/* 15 GPIO_TEST_N */
+		"";
+};
+
+/*
+ * 100Mbit ethernet over RMII (as WS1508; OneCloud wires gigabit RGMII).
+ * TODO: confirm PHY address/reset/interrupt and chip model on WS1408.
+ */
+&ethmac {
+	status = "okay";
+
+	pinctrl-0 = <&eth_rmii_pins>;
+	pinctrl-names = "default";
+
+	phy-handle = <&eth_phy>;
+	phy-mode = "rmii";
+
+	mdio {
+		compatible = "snps,dwmac-mdio";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		eth_phy: ethernet-phy@0 {
+			reg = <0>;
+
+			reset-assert-us = <10000>;
+			reset-deassert-us = <80000>;
+			reset-gpios = <&gpio GPIOH_4 GPIO_ACTIVE_LOW>;
+		};
+	};
+};
+
+&saradc {
+	status = "okay";
+	vref-supply = <&vcc_1v8>;
+};
+
+/* No eMMC on WS1408: BOOT pads carry the raw NAND bus. */
+&sdhc {
+	status = "disabled";
+};
+
+&sdio {
+	status = "okay";
+
+	pinctrl-0 = <&sd_b_pins>;
+	pinctrl-names = "default";
+
+	/* SD card */
+	sd_card_slot: slot@1 {
+		compatible = "mmc-slot";
+		reg = <1>;
+		status = "okay";
+
+		bus-width = <4>;
+		no-sdio;
+		cap-mmc-highspeed;
+		cap-sd-highspeed;
+		disable-wp;
+
+		cd-gpios = <&gpio CARD_6 GPIO_ACTIVE_LOW>;
+
+		vmmc-supply = <&vcc_3v3>;
+	};
+};
+
+&uart_AO {
+	status = "okay";
+	pinctrl-0 = <&uart_ao_a_pins>;
+	pinctrl-names = "default";
+};
+
+/*
+ * The single USB 2.0 port, which doubles as the Amlogic USB burning port.
+ *
+ * The port ends up host-only under Linux, which is what we want for USB
+ * mass storage; flashing happens from the ROM and u-boot, before Linux is
+ * running, so nothing here needs gadget mode.
+ *
+ * The dr_mode below is inherited from the community DTS and is inert:
+ * of_usb_get_dr_mode_by_phy() reads dr_mode from the *controller* node
+ * that references the phy, never from the phy node itself, and
+ * meson.dtsi already sets dr_mode = "host" on usb0. It is kept rather
+ * than "corrected" onto &usb0 on purpose -- doing that would send
+ * phy_meson8b_usb2_power_on() down its OTG path and skip the IDDQ clear
+ * and ACA handling that the host path performs, which is a real
+ * behaviour change and not the cleanup it looks like.
+ */
+&usb0_phy {
+	status = "okay";
+	dr_mode = "otg";
+};
+
+&usb0 {
+	status = "okay";
+};
+
+/*
+ * Internal raw NAND (Spansion S34ML01G1, 128MB SLC, 2048+64 page,
+ * 128K block, x8) sits on the BOOT pads behind &nfc.
+ * Phase 1 (TF boot) keeps it disabled on purpose. Phase 2 needs:
+ *   - kernel MTD + meson NAND driver enabled in meson8b config
+ *     (lede config-6.18 currently has no CONFIG_MTD at all)
+ *   - full backup of vendor NAND (u-boot, env, MAC/nkey area)
+ *   - partition layout + ECC/OOB scheme matched against vendor
+ * Only then flip this to "okay" with nand_pins and partitions.
+ */
+&nfc {
+	status = "disabled";
+};

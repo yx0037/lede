@@ -12,7 +12,7 @@ FAT32_BLOCKS=$(shell echo $$(($(CONFIG_TARGET_KERNEL_PARTSIZE)*1024*1024/$(FAT32
 
 define Build/boot-script
 	# Make an U-boot image and copy it to the boot partition
-	mkimage -A arm -O linux -T script -C none -a 0 -e 0 -n "boot.scr" -d boot.txt  $(KDIR)/boot.scr
+	mkimage -A arm -O linux -T script -C none -a 0 -e 0 -n "boot.scr" -d boot$(if $(1),-$(1)).txt  $(KDIR)/boot.scr
 endef
 
 define Build/emmc-common
