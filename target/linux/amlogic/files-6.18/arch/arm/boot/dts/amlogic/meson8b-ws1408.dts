@@ -65,6 +65,14 @@
 		 * fdt_fixup_memory_banks(); keep the node name exactly
 		 * "memory" (no unit address) or that lookup misses. */
 		reg = <0x00000000 0x10000000>;
+		/* Vendor u-boot relocates ramdisk/fdt below
+		 * aml_reserved_end; without it the default relocate
+		 * address is 0x20000000 (512MB) and bootm faults on
+		 * this 256MB board. Values from vendor meson.dtb,
+		 * verified on hardware 2026-12-20. */
+		aml_reserved_start = <0x06000000>;
+		aml_reserved_end = <0x05000000>;
+		phys_offset = <0x00200000>;
 	};
 
 

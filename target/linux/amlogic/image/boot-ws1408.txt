@@ -5,10 +5,11 @@
 setenv condev "console=ttyAML0,115200n8 no_console_suspend consoleblank=0"
 setenv bootargs_tf "root=/dev/mmcblk0p2 rootwait ro ${condev} fsck.repair=yes net.ifnames=0 mac=${mac}"
 setenv kernel_loadaddr "0x00208000"
-setenv dtb_loadaddr "0x21800000"
+setenv dtb_loadaddr "0x04000000"
 setenv dtb_name "dtb"
 
 echo "WS1408: booting OpenWrt from TF card..."
+mmcinfo
 if fatload mmc 0 ${kernel_loadaddr} uImage; then
   if fatload mmc 0 ${dtb_loadaddr} ${dtb_name}; then
     setenv bootargs ${bootargs_tf}
