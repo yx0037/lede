@@ -329,16 +329,18 @@
  * mass storage; flashing happens from the ROM and u-boot, before Linux is
  * running, so nothing here needs gadget mode.
  *
- * The dr_mode below is inherited from the community DTS and is inert:
- * of_usb_get_dr_mode_by_phy() reads dr_mode from the *controller* node
- * that references the phy, never from the phy node itself, and
- * meson.dtsi already sets dr_mode = "host" on usb0. It is kept rather
- * than "corrected" onto &usb0 on purpose -- doing that would send
- * phy_meson8b_usb2_power_on() down its OTG path and skip the IDDQ clear
- * and ACA handling that the host path performs, which is a real
- * behaviour change and not the cleanup it looks like.
+ * The ID pin of this OTG/burning port floats on the WS1408, so the
+ * meson8b PHY driver's host-mode ACA ID detection fails with
+ * "USB ID detect failed!" (-22) and dwc2 never probes.  Use the
+ * Meson8 PHY compatible instead: its match data sets
+ * host_enable_aca = false, skipping the ACA check while keeping
+ * host mode (verified on hardware 2026-12-21: root hub enumerates
+ * and a Logitech mouse is detected).  The dr_mode below is inert
+ * (of_usb_get_dr_mode_by_phy() reads dr_mode from the controller
+ * node, which meson.dtsi sets to "host") and kept for reference.
  */
 &usb0_phy {
+	compatible = "amlogic,meson8-usb2-phy", "amlogic,meson-mx-usb2-phy";
 	status = "okay";
 	dr_mode = "otg";
 };
