@@ -20,4 +20,24 @@ uci set dhcp.lan.dhcpv6='disabled'
 uci commit network
 uci commit dhcp
 
+# Single tri-color LED behind one lens: red constant-on masks any blinking.
+# Use green alone as network activity (link on, blink on tx/rx), red/blue off.
+uci set system.led_net=led
+uci set system.led_net.name='NET'
+uci set system.led_net.sysfs='ws1408:green:tf'
+uci set system.led_net.trigger='netdev'
+uci set system.led_net.dev='eth0'
+uci set system.led_net.mode='link tx rx'
+uci set system.led_power=led
+uci set system.led_power.name='POWER-OFF'
+uci set system.led_power.sysfs='ws1408:red:power'
+uci set system.led_power.trigger='none'
+uci set system.led_power.default='0'
+uci set system.led_status=led
+uci set system.led_status.name='STATUS-OFF'
+uci set system.led_status.sysfs='ws1408:blue:status'
+uci set system.led_status.trigger='none'
+uci set system.led_status.default='0'
+uci commit system
+
 exit 0
