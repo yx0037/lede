@@ -1,0 +1,23 @@
+#!/bin/sh
+# WS1408 sits on the LAN as a client, not a router: IPv6 pure-client mode.
+# Get an address from the main router via DHCPv6/SLAAC, request no prefix,
+# and never advertise RA or serve DHCPv6. Advertising would hijack the
+# whole LAN's IPv6 default route/DNS (observed 2026-12-21 on .4).
+
+uci -q delete network.lan.ip6assign
+uci -q delete network.globals.ula_prefix
+
+uci set network.lan_6=interface
+uci set network.lan_6.proto='dhcpv6'
+uci set network.lan_6.device='@lan'
+uci set network.lan_6.reqaddress='try'
+uci set network.lan_6.reqprefix='no'
+uci set network.lan_6.norelease='1'
+
+uci set dhcp.lan.ra='disabled'
+uci set dhcp.lan.dhcpv6='disabled'
+
+uci commit network
+uci commit dhcp
+
+exit 0
