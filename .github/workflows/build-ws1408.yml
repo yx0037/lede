@@ -18,6 +18,8 @@ on:
     branches: [master]
     paths:
       - 'ws1408.config'
+      - 'feeds.conf.default'
+      - 'files/**'
       - 'target/linux/amlogic/**'
       - '.github/workflows/build-ws1408.yml'
 
@@ -82,6 +84,8 @@ jobs:
         with:
           name: WS1408_sdcard_image
           path: bin/targets/amlogic/meson8b/*thunder-ws1408*sdcard.img.gz
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Notify Telegram
         if: always()
