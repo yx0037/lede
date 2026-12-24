@@ -1,0 +1,113 @@
+# Build OneCloud firmware (TF trial + eMMC final) in yx0037/lede.
+# Same config/packages; the two images differ only in rootfs size and
+# first-boot overlay (trial IP .22 + install-to-emmc vs final IP .2).
+# Unified boot.txt tries TF card first, then eMMC, so each image boots
+# from either medium. Paste this file via GitHub web UI (the Muse
+# GitHub App cannot write .github/workflows).
+name: Build OneCloud
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - 'onecloud.config'
+      - 'onecloud-emmc.config'
+      - 'onecloud-files/**'
+      - 'feeds.conf.default'
+      - 'files/**'
+      - 'target/linux/amlogic/**'
+      - '.github/workflows/build-onecloud.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build OneCloud firmware
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Space cleanup and initialization
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          docker image prune -f
+          sudo -E rm -rf /usr/share/dotnet /etc/mysql /etc/php /etc/apt/sources.list.d /usr/local/lib/android
+          sudo -E apt-mark hold grub-efi-amd64-signed
+          sudo -E apt update
+          sudo -E apt -y purge azure-cli* docker* ghc* zulu* llvm* firefox google* dotnet* powershell* openjdk* mysql* php* mongodb* snap*
+          sudo -E apt -y install ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential bzip2 ccache clang cmake cpio curl device-tree-compiler flex gawk gcc-multilib g++-multilib gettext genisoimage git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libfuse-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev libpython3-dev libreadline-dev libssl-dev libtool llvm lrzsz msmtp ninja-build p7zip p7zip-full patch pkgconf python3 python3-pyelftools python3-setuptools qemu-utils rsync scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev
+          sudo -E apt -y autoremove --purge
+          sudo -E apt clean
+          sudo -E timedatectl set-timezone "Asia/Shanghai"
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          swap-storage: true
+
+      - name: Update feeds
+        run: |
+          sed -i 's/#src-git helloworld/src-git helloworld/g' ./feeds.conf.default
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Build TF trial image
+        run: |
+          cp onecloud.config .config
+          cp -r onecloud-files/tf/* files/
+          chmod +x files/etc/uci-defaults/99-onecloud files/usr/sbin/install-to-emmc
+          make defconfig
+          grep thunder-onecloud .config
+          make download -j16
+          make -j$(nproc) || make -j1 V=s
+          mkdir -p out
+          cp bin/targets/amlogic/meson8b/*thunder-onecloud*emmc.img.gz out/onecloud-tf.img.gz
+          ls -lh out/
+
+      - name: Build eMMC final image
+        run: |
+          rm -f files/etc/uci-defaults/99-onecloud files/usr/sbin/install-to-emmc
+          cp -r onecloud-files/emmc/* files/
+          chmod +x files/etc/uci-defaults/99-onecloud
+          cp onecloud-emmc.config .config
+          make defconfig
+          make -j$(nproc) || make -j1 V=s
+          cp bin/targets/amlogic/meson8b/*thunder-onecloud*emmc.img.gz out/emmc.img.gz
+          cd out && sha256sum emmc.img.gz > emmc.img.gz.sha256 && sha256sum onecloud-tf.img.gz > onecloud-tf.img.gz.sha256
+          ls -lh
+          df -h
+
+      - name: Upload OneCloud images
+        uses: actions/upload-artifact@v4
+        with:
+          name: OneCloud_images
+          path: out/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Notify Telegram
+        if: always()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "Telegram secrets not set, skip notification."
+            exit 0
+          fi
+          if [ "${{ job.status }}" = "success" ]; then ICON="✅"; else ICON="❌"; fi
+          TEXT="$ICON OneCloud 编译 ${{ job.status }}
+          仓库: ${{ github.repository }}
+          查看: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=${TEXT}" > /dev/null
