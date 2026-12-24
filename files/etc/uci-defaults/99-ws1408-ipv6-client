@@ -3,6 +3,9 @@
 # Get an address from the main router via DHCPv6/SLAAC, request no prefix,
 # and never advertise RA or serve DHCPv6. Advertising would hijack the
 # whole LAN's IPv6 default route/DNS (observed 2026-12-21 on .4).
+# This files/ overlay is shared by every device built from this fork,
+# so the WS1408 LED section below is gated by board name (2026-12-24,
+# when OneCloud builds joined the fork).
 
 uci -q delete network.lan.ip6assign
 uci -q delete network.globals.ula_prefix
@@ -16,10 +19,10 @@ uci set network.lan_6.norelease='1'
 
 uci set dhcp.lan.ra='disabled'
 uci set dhcp.lan.dhcpv6='disabled'
-
 uci commit network
 uci commit dhcp
 
+if [ -d /sys/class/leds/ws1408:green:tf ]; then
 # Single tri-color LED behind one lens: red constant-on masks any blinking.
 # Use green alone as network activity (link on, blink on tx/rx), red/blue off.
 uci set system.led_net=led
@@ -39,5 +42,6 @@ uci set system.led_status.sysfs='ws1408:blue:status'
 uci set system.led_status.trigger='none'
 uci set system.led_status.default='0'
 uci commit system
+fi
 
 exit 0

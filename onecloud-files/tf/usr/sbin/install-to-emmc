@@ -1,0 +1,78 @@
+#!/bin/sh
+# install-to-emmc draft (2026-12-24, not pushed, not tested)
+# Run from the TF-card system to write the eMMC image to /dev/mmcblk1.
+# User decision 2026-12-24: fetch the image over the LAN at install
+# time (not embedded). The eMMC image is a separate build of the same
+# config (eMMC boot script, ROOTFS_PARTSIZE=7168), served as
+# emmc.img.gz with emmc.img.gz.sha256 beside it (e.g. from Unraid).
+# Usage: install-to-emmc [--copy-config] [http://host/path/emmc.img.gz]
+#        install-to-emmc [--copy-config] /root/emmc.img.gz   (local file)
+# Default URL below is a placeholder; set the real LAN address/port
+# once the image hosting spot is chosen.
+#   --copy-config  after writing, mount eMMC rootfs and copy the
+#                  running system's passwall2 config + SSH authorized
+#                  keys into it (device-local only, never in firmware)
+
+set -eu
+SRC=${EMMC_IMG_URL:-http://192.168.50.50:8080/firmware/onecloud-lede/emmc.img.gz}
+IMG=/root/emmc.img.gz
+COPY=0
+for a in "$@"; do
+	case "$a" in
+		--copy-config) COPY=1 ;;
+		*) SRC="$a" ;;
+	esac
+done
+
+# --- Safety checks: refuse unless clearly running from TF card ---
+ROOTDEV=$(awk '$2=="/" {print $1}' /proc/mounts)
+case "$ROOTDEV" in
+	/dev/mmcblk0p2) ;;
+	*) echo "Refusing: root is $ROOTDEV, not TF card (/dev/mmcblk0p2)."; exit 1 ;;
+esac
+[ -b /dev/mmcblk1 ] || { echo "Refusing: /dev/mmcblk1 not found."; exit 1; }
+if grep -q '^/dev/mmcblk1' /proc/mounts; then
+	echo "Refusing: eMMC is mounted:"; grep '^/dev/mmcblk1' /proc/mounts; exit 1
+fi
+case "$SRC" in
+	http://*|https://*)
+		echo "Downloading $SRC ..."
+		wget -O "$IMG" "$SRC"
+		wget -O "$IMG.sha256" "$SRC.sha256"
+		;;
+	*) IMG="$SRC" ;;
+esac
+[ -f "$IMG" ] || { echo "Image not found: $IMG"; exit 1; }
+if [ -f "$IMG.sha256" ]; then
+	echo "Verifying checksum..."
+	(cd "$(dirname "$IMG")" && sha256sum -c "$(basename "$IMG").sha256")
+fi
+EMMC_MB=$(( $(cat /sys/block/mmcblk1/size) / 2048 ))
+echo "Target: /dev/mmcblk1 (${EMMC_MB} MiB eMMC)  Image: $IMG"
+echo "This ERASES the whole eMMC, including the current OpenWrt."
+printf 'Type EMMC to continue: '
+read -r ans
+[ "$ans" = "EMMC" ] || { echo "Aborted."; exit 1; }
+
+# --- Write ---
+echo "Writing (a few minutes, do not power off)..."
+gzip -dc "$IMG" | dd of=/dev/mmcblk1 bs=4M conv=fsync
+sync
+echo "Written. Partition table now:"
+cat /proc/partitions | grep mmcblk1 || true
+
+# --- Optional: carry live config into the new eMMC rootfs ---
+if [ "$COPY" = 1 ]; then
+	mkdir -p /tmp/emmc-root
+	mount /dev/mmcblk1p2 /tmp/emmc-root
+	cp /etc/config/passwall2 /tmp/emmc-root/etc/config/passwall2
+	mkdir -p /tmp/emmc-root/etc/dropbear
+	[ -f /etc/dropbear/authorized_keys ] && \
+		cp /etc/dropbear/authorized_keys /tmp/emmc-root/etc/dropbear/
+	sync
+	umount /tmp/emmc-root
+	echo "passwall2 config + SSH keys copied."
+fi
+
+echo "Done. Power off, REMOVE the TF card, then power on to boot eMMC."
+echo "Keeping the TF card inserted boots the TF system again (rescue)."

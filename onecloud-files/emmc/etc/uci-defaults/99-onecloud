@@ -1,0 +1,25 @@
+#!/bin/sh
+# OneCloud first-boot defaults: IPv6 pure-client mode (same proven set
+# as .2/.4 since 2026-12-21) + static IPv4.
+# IPv6: address from main router via DHCPv6/SLAAC, no prefix request,
+# never advertise RA or serve DHCPv6 (would hijack LAN v6 routing).
+uci -q delete network.lan.ip6assign
+uci -q delete network.globals.ula_prefix
+uci set network.lan_6=interface
+uci set network.lan_6.proto='dhcpv6'
+uci set network.lan_6.device='@lan'
+uci set network.lan_6.reqaddress='try'
+uci set network.lan_6.reqprefix='no'
+uci set network.lan_6.norelease='1'
+uci set dhcp.lan.ra='disabled'
+uci set dhcp.lan.dhcpv6='disabled'
+# Static IPv4: lede default 192.168.1.1 collides with the main router.
+uci set network.lan.ipaddr='192.168.50.2'
+uci set network.lan.netmask='255.255.255.0'
+uci set network.lan.gateway='192.168.50.1'
+uci set network.lan.dns='192.168.50.1'
+uci commit network
+uci commit dhcp
+uci set system.@system[0].hostname='onecloud'
+uci commit system
+exit 0
